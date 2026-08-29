@@ -1222,6 +1222,12 @@ body.theme-dark .rail-conn .rc.relay b{color:#e8a184;}
 /* ===== v9.8 移植：畫布區域禁選取 ===== */
 .draw-area,.draw-area *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
 .draw-area input,.draw-area textarea,.draw-area [contenteditable="true"]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default;}
+/* ===== 協作白板：不是自己的物件 ===== */
+.dobj.notmine .oh,.dobj.notmine .odel{display:none !important;}
+.dobj.notmine{cursor:default !important;}
+.dobj.notmine::after{content:'';position:absolute;inset:0;border-radius:inherit;
+  border:1px dashed rgba(35,35,35,.22);pointer-events:none;}
+body.theme-dark .dobj.notmine::after{border-color:rgba(255,255,255,.2);}
 </style>
 </head>
 <body>
@@ -11262,7 +11268,7 @@ function ocrEngineHint(){
    否則 User 回報問題時附的版本號就對不上實際跑的那份。
    規則：修缺陷進位數（2.1.0→2.1.1），新功能進次版號（2.1→2.2）。
    ========================================================= */
-var APP_VER='2.3';
+var APP_VER='2.4';
 var APP_BUILD='2026-08-22';
 /* _block 是 IIFE 內的區域函式，兩版都取不到，改看建置時就固定的標題。
    這段在進教室之前執行，標題還沒被教室名稱賓換。 */
@@ -11660,6 +11666,428 @@ function _inCanvas(t){
     if(_inCanvas(e.target)&&!isEditableTarget(e.target)&&e.cancelable)e.preventDefault();},
     {passive:false});
 })();
+</script>
+<script>
+/* =========================================================
+   協作白板：物件擁有權（移植自上游 v12.8，重寫）
+
+   查證後我們的狀況比上游描述的更糟：
+   - 物件**完全沒有擁有者欄位**（objPub 只回 id／type／幾何）
+   - removeObj 沒有任何檢查
+   - 房主端收到 obj 訊息時 `if(o.t==='obj'){...applyObj(o);hostBroadcast(o,c.peer);}`
+     **不驗發送者**
+   也就是協作白板開著時，任何學生都能移動、縮放、刪掉別人或老師的東西。
+   這跟 2026-08-17 修的「清除白板」是同一類問題，當時只修了「清除」。
+
+   兩層防護：
+   1. UI 層：不是自己的物件不顯示 ✕ 與控制點、拖不動
+   2. 房主端驗證：學生版是公開靜態檔，改一行 JS 就能繞過 UI，
+      **房主端驗證才是真的擋**（與 canDrawUid 對 annoupdate 的做法一致）
+
+   沒有擁有者的物件（本版之前建立的）一律視為老師的，
+   學生不能動；老師照樣能動所有東西。
+   ========================================================= */
+
+/* 物件建立時蓋上擁有者 */
+(function(){
+  var base=addObj;
+  window.addObj=function(o,silent){
+    if(o&&!o.by){o.by=myId;o.byName=myName||'';}
+    return base(o,silent);};})();
+
+/* 傳輸時帶上擁有者 */
+(function(){
+  var bp=objPub;
+  window.objPub=function(o){
+    var b=bp(o);
+    if(o&&o.by){b.by=o.by;b.byName=o.byName||'';}
+    return b;};
+  var bf=objFromPub;
+  window.objFromPub=function(p){
+    var o=bf(p);
+    if(p&&p.by){o.by=p.by;o.byName=p.byName||'';}
+    return o;};})();
+
+/* 能不能動這個物件 */
+function objOwner(o){return (o&&o.by)||'';}
+function canEditObj(o){
+  if(!o)return false;
+  if(isHost||iAmCoHost)return true;      /* 老師與副房主不受限 */
+  if(!_wbCollab)return true;             /* 自己的畫布不受限 */
+  var by=objOwner(o);
+  if(!by)return false;                   /* 沒有擁有者＝本版之前建立的，視為老師的 */
+  return by===myId;}
+function canEditId(id){return canEditObj(objById(id));}
+
+/* ---- UI 層：不是自己的物件不給選、不給拖、不顯示控制項 ---- */
+(function(){
+  var base=makeObjEl;
+  window.makeObjEl=function(o){
+    var r=base(o);
+    try{markObjOwn(o);}catch(e){}
+    return r;};})();
+
+function markObjOwn(o){
+  if(!o||!o.el)return;
+  var mine=canEditObj(o);
+  o.el.classList.toggle('notmine',!mine);
+  if(!mine&&o.byName)o.el.setAttribute('title',o.byName+' 的內容（只有他本人與老師能調整）');
+  else o.el.removeAttribute('title');}
+function refreshObjOwn(){objs.forEach(markObjOwn);}
+
+/* 選取時濾掉不能動的 */
+(function(){
+  var base=selectObj;
+  window.selectObj=function(id,add){
+    if(id&&!canEditId(id)){
+      if(!isHost&&_wbCollab){
+        var o=objById(id);
+        toast(o&&o.byName?('這是 '+o.byName+' 的內容，不能調整'):'這不是你的內容，不能調整');}
+      return;}
+    return base(id,add);};
+  var bt=toggleSel;
+  window.toggleSel=function(id){
+    if(id&&!canEditId(id))return;
+    return bt(id);};})();
+
+/* 刪除只刪自己的 */
+(function(){
+  var base=delSelected;
+  window.delSelected=function(){
+    var keep=selIds.filter(function(id){return !canEditId(id);});
+    if(keep.length){
+      selIds=selIds.filter(canEditId);
+      if(!selIds.length){refreshSelUI();toast('這些不是你的內容，不能刪除');return;}}
+    return base();};})();
+
+/* 收到同步後補上標記（別人新增的物件也要正確顯示） */
+(function(){
+  var base=applyObj;
+  window.applyObj=function(m){
+    var r=base(m);
+    try{if(m&&(m.op==='add'||m.op==='clear'))refreshObjOwn();
+        else if(m&&m.id){var o=objById(m.id);if(o)markObjOwn(o);}}catch(e){}
+    return r;};})();
+
+/* 協作開關切換時整批重算（關閉協作後大家都能動自己的畫布） */
+(function(){
+  ['startCollab','stopCollab'].forEach(function(fn){
+    var base=window[fn];
+    if(typeof base!=='function')return;
+    window[fn]=function(){var r=base.apply(this,arguments);try{refreshObjOwn();}catch(e){}return r;};});
+  var bg=guestHandleX;
+  window.guestHandleX=function(o){
+    var r=bg(o);
+    if(o&&(o.t==='wbopen'||o.t==='wbclose'||o.t==='wbload'))
+      setTimeout(function(){try{refreshObjOwn();}catch(e){}},120);
+    return r;};})();
+
+/* ---- 房主端驗證：UI 擋得住手，擋不住改過的 JS ---- */
+(function(){
+  var base=hostHandle;
+  window.hostHandle=function(o,c){
+    if(!(o&&o.t==='obj'&&c))return base(o,c);
+    var uid=c._uid;
+    /* 老師與副房主送來的一律放行 */
+    if(uid===myId||uid===coHostId)return base(o,c);
+
+    if(o.op==='add'){
+      /* 強制蓋上真正的發送者，不信任對方自己填的 by */
+      if(o.o){o.o.by=uid;o.o.byName=(members[uid]&&members[uid].name)||o.o.byName||'';}
+      return base(o,c);}
+
+    if(o.op==='set'||o.op==='del'){
+      var t=objById(o.id);
+      if(!t)return true;                       /* 目標不存在，丟掉 */
+      var by=objOwner(t);
+      if(by!==uid){
+        tSend(c,{t:'notice',text:'那不是你的內容，無法調整'});
+        return true;}                          /* 擋下，不轉發 */
+      return base(o,c);}
+
+    if(o.op==='order'||o.op==='clear'){
+      /* 排序與清空會動到全部，只有老師能做 */
+      tSend(c,{t:'notice',text:'排序與清空為老師的功能'});
+      return true;}
+
+    return base(o,c);};})();
+</script>
+
+<script>
+/* =========================================================
+   即時字幕不再講幾句就停（移植自上游 v12.8）
+
+   Chrome 的 SpeechRecognition 即使設 continuous，也會因靜音或雲端辨識
+   逾時自行結束。我們原本在 onend 重用同一個物件再 start()：
+
+     capRecog.onend=function(){if(capOn){try{capRecog.start();}catch(e){}}};
+
+   對同一個已結束的物件再 start() 會拋 InvalidStateError，
+   而那個 try/catch 把它吞掉了——**迴圈就這樣靜默停掉**，約 6～7 句後發生。
+   這是我當初移植字幕時照抄上游舊寫法帶進來的。
+
+   改法：
+   1. 每次重啟都建立新的辨識物件
+   2. 全程持有麥克風串流，重建時不會再跳權限詢問
+   3. 看門狗：超過一段時間沒有任何辨識活動就主動重啟
+   4. 狀態列顯示自動接回次數，讓問題可見而不是靜默
+   ========================================================= */
+var _capMic=null,_capRestarts=0,_capLastAct=0,_capWatch=null,_capStarting=false,_capStartT=null;
+/* _capStarting 只靠 onstart 清除。若 start() 成功但 onstart 沒觸發
+   （部分行動裝置、分頁切背景時會這樣），
+   旗標就永久卡在 true，之後所有重啟都會被擋掉。 */
+function capLockStart(){
+  _capStarting=true;
+  clearTimeout(_capStartT);
+  _capStartT=setTimeout(function(){_capStarting=false;},3000);}
+function capUnlockStart(){_capStarting=false;clearTimeout(_capStartT);_capStartT=null;}
+
+function capSetState(t,warn){
+  var s=$('capState');if(!s)return;
+  s.textContent=t||'';
+  s.style.color=warn?'#ffd08a':'';
+  s.title=_capRestarts?('自動接回 '+_capRestarts+' 次'):'';}
+
+/* 全程持有麥克風：權限維持「使用中」，重建辨識器時不會再詢問 */
+function capHoldMic(cb){
+  if(_capMic&&_capMic.active){cb(true);return;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){cb(true);return;}
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(s){
+    _capMic=s;cb(true);
+  }).catch(function(e){
+    var n=(e&&e.name)||'';
+    if(n==='NotAllowedError')toast('麥克風權限被拒，請在網址列左側改為「允許」');
+    else if(n==='NotFoundError')toast('找不到麥克風裝置');
+    else toast('無法取得麥克風：'+n);
+    cb(false);});}
+function capFreeMic(){
+  try{_capMic&&_capMic.getTracks().forEach(function(t){try{t.stop();}catch(e){}});}catch(e){}
+  _capMic=null;}
+
+/* 每次都建立新物件——重用已結束的物件會拋 InvalidStateError */
+function capMakeRecog(){
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  var r=new SR();
+  r.lang=capCfg.src||'zh-TW';
+  r.continuous=true;r.interimResults=true;
+  try{r.maxAlternatives=1;}catch(e){}
+  r.onstart=function(){capUnlockStart();_capLastAct=Date.now();capSetState('● 收音中');};
+  r.onaudiostart=function(){_capLastAct=Date.now();};
+  r.onspeechstart=function(){_capLastAct=Date.now();};
+  r.onresult=function(e){
+    _capLastAct=Date.now();
+    var fin='',intr='';
+    for(var i=e.resultIndex;i<e.results.length;i++){
+      var x=e.results[i];
+      if(x.isFinal)fin+=x[0].transcript;else intr+=x[0].transcript;}
+    if(fin){pushCap(fin.trim(),true);hostBroadcast({t:'cap',line:fin.trim(),final:true});}
+    if(intr){showInterim(intr);hostBroadcast({t:'cap',line:intr,final:false});}};
+  r.onerror=function(ev){
+    var err=(ev&&ev.error)||'';
+    if(err==='not-allowed'){toast('未取得麥克風權限');stopCap();return;}
+    if(err==='language-not-supported'){toast('此瀏覽器不支援該辨識語言，請改選其他語言');stopCap();return;}
+    /* no-speech／aborted／network 都只是暫時的，交給 onend 接回 */
+    capUnlockStart();};
+  r.onend=function(){
+    if(!capOn)return;
+    _capRestarts++;
+    capSetState('● 收音中（已自動接回 '+_capRestarts+' 次）');
+    capRestart(200);};
+  return r;}
+
+function capRestart(delay){
+  if(!capOn||_capStarting)return;
+  capLockStart();
+  setTimeout(function(){
+    if(!capOn){capUnlockStart();return;}
+    try{capRecog&&capRecog.abort&&capRecog.abort();}catch(e){}
+    try{
+      capRecog=capMakeRecog();
+      capRecog.start();
+      _capLastAct=Date.now();
+    }catch(e){
+      capUnlockStart();
+      /* 連建立新物件都失敗才是真的有問題，退避後再試 */
+      capSetState('● 重新連接中…',true);
+      setTimeout(function(){if(capOn)capRestart(0);},1200);}
+  },delay||0);}
+
+/* 看門狗：15 秒沒有任何辨識活動就主動接回。
+   onend 沒被觸發、卻也沒在收音的情況（行動裝置切到背景再回來）靠這個救。 */
+function capWatchStart(){
+  clearInterval(_capWatch);
+  _capWatch=setInterval(function(){
+    if(!capOn)return;
+    if(Date.now()-_capLastAct>15000&&!_capStarting){
+      _capRestarts++;
+      capSetState('● 收音中（已自動接回 '+_capRestarts+' 次）',true);
+      capRestart(0);}
+  },5000);}
+function capWatchStop(){clearInterval(_capWatch);_capWatch=null;}
+
+/* 覆寫開始與停止 */
+function toggleCap(){
+  if(!isHost)return;
+  if(capOn){stopCap();return;}
+  if(!capSupported()){toast('此瀏覽器不支援語音辨識（建議用 Chrome／Edge）');return;}
+  capHoldMic(function(ok){
+    if(!ok)return;
+    capOn=true;_capRestarts=0;_capLastAct=Date.now();
+    try{
+      capRecog=capMakeRecog();
+      capRecog.start();
+    }catch(e){capOn=false;capFreeMic();toast('無法啟動語音辨識');return;}
+    openCap();renderCapCtrl();capWatchStart();
+    capSetState('● 收音中');
+    hostBroadcast({t:'capon',src:capCfg.src});
+    notice('已開始即時字幕（'+capCfg.src+'）');});}
+
+function stopCap(){
+  capOn=false;capUnlockStart();
+  capWatchStop();
+  try{capRecog&&capRecog.abort&&capRecog.abort();}catch(e){}
+  try{capRecog&&capRecog.stop&&capRecog.stop();}catch(e){}
+  capRecog=null;
+  capFreeMic();
+  renderCapCtrl();
+  capSetState('');
+  if(isHost)hostBroadcast({t:'capoff'});
+  notice('已停止即時字幕'+(_capRestarts?('（本次自動接回 '+_capRestarts+' 次）'):''));}
+
+/* 換辨識語言時重建（原本是 stopCap 後 setTimeout(toggleCap,300)，
+   那會連麥克風一起放掉再要一次，行動裝置上容易失敗） */
+(function(){
+  var base=setCapSrc;
+  window.setCapSrc=function(v){
+    var was=capOn;
+    capCfg.src=v;capSave();
+    if(isHost){
+      hostBroadcast({t:'capsrc',src:v});
+      if(was){capRestart(150);toast('辨識語言已改為 '+v);}
+      else toast('辨識語言：'+v);}};})();
+</script>
+
+<script>
+/* =========================================================
+   低記憶體裝置：畫布像素上限與復原歷史（移植自上游 v9.9，重寫）
+
+   上游指出兩個 iPad 閃退主因，查證後我們兩個都有：
+
+   1. 無邊界畫布的像素上限。我們是 MAX_PX=26e6，
+      **iOS Safari 單一 canvas 的上限約 1670 萬像素**，超過整個分頁會被系統回收。
+      畫布長到一定程度，iPad 上的學員就直接閃退。
+
+   2. 復原歷史每一步存整張畫布的 toDataURL，HIST_MAX=24。
+      大畫布 × 24 步，光歷史就可能吃掉數百 MB。
+
+   上游做成一個 LOWMEM 全域開關。我們改成**上限本身就依裝置決定**，
+   不另外開一個要記得檢查的模式旗標。
+
+   桌機維持 26e6（Chrome 桌面版可到約 2.68 億像素，26e6 綽綽有餘）。
+
+   刻意沒做的事：上游在低記憶體時會略過存底圖。我們的 applyState 對空底圖
+   會退回 1×1 透明圖——那等於**復原時靜默丟掉所有筆跡**，只留物件。
+   省記憶體不值得換這個，所以只降品質與步數，底圖照存。
+   ========================================================= */
+(function(){
+  var ua=navigator.userAgent||'';
+  var iOS=/iPad|iPhone|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1);
+  var lowRam=(navigator.deviceMemory||0)>0&&navigator.deviceMemory<=4;
+  window.LOWMEM=!!(iOS||lowRam);
+
+  if(LOWMEM){
+    MAX_PX=15e6;      /* iOS Safari 約 1670 萬，取 1500 萬留餘裕 */
+    MAX_SIDE=4096;    /* iOS 對單邊也較保守 */
+    HIST_MAX=8;       /* 復原步數 24 → 8 */
+    try{
+      if(_hist.length>HIST_MAX){
+        _hist=_hist.slice(-HIST_MAX);
+        _histI=Math.min(_histI,_hist.length-1);}
+    }catch(e){}
+  }
+})();
+
+/* 低記憶體裝置的歷史快照降一階品質（底圖照存，只是壓得更狠） */
+(function(){
+  if(!window.LOWMEM||typeof snapState!=='function')return;
+  var base=snapState;
+  window.snapState=function(){
+    var s=base();
+    try{if(board)s.img=board.toDataURL('image/webp',0.45);}catch(e){}
+    return s;};})();
+
+/* 快撞到上限時先提醒，不要等分頁被回收才知道 */
+(function(){
+  if(typeof ensureRoom!=='function')return;
+  var warned=false;
+  var base=ensureRoom;
+  window.ensureRoom=function(box){
+    var r=base(box);
+    try{
+      if(!warned&&board&&board.width*board.height>MAX_PX*0.85){
+        warned=true;
+        toast('畫布已接近容量上限，建議先「貼到牆上」保存再清空重畫');}
+    }catch(e){}
+    return r;};})();
+</script>
+<script>
+/* =========================================================
+   離開畫布再進來，內容原封不動（對應上游 v12.8 的同名修正）
+
+   測試擁有權時發現的既有缺陷，而且比上游描述的更嚴重——**老師也中招**：
+
+     openDraw 被一個包裝改成每次開啟都 clearObjs(true)，
+     而 openDraw 本體又會呼叫 initBoardWorld() 重建畫布點陣圖與視野。
+
+   實測：畫一筆＋兩個物件 → 關閉 → 開啟
+     物件 2 → 0、筆跡像素 (0,0,0) → (255,255,255)、畫布 1600×1200 → 800×800
+
+   也就是老師上課中關掉畫布看一下牆、再開回來，全班畫的東西就沒了。
+   學生更早遇到：先收到 wbload、再按「畫布」，收到的板面立刻被清空。
+
+   而且旁邊本來就有帶確認的「清除整個畫布」，這個靜默清空是多餘的。
+
+   改法：只有**第一次**開啟才初始化，之後一律保留內容。
+   清空仍然要走那顆有確認的按鈕。
+   ========================================================= */
+var _boardEverOpened=false;
+
+(function(){
+  var base=openDraw;                 /* 此時的 openDraw 已含 clearObjs 包裝 */
+  window.openDraw=function(){
+    if(typeof iCanDraw==='function'&&!iCanDraw())return;
+    if(_boardEverOpened&&dInited&&board){
+      /* 第二次以後：只開視窗，不重建、不清空 */
+      annoId=null;_annoImg=null;
+      $('drawModal').classList.add('show');
+      var e=$('toolErase');if(e)e.style.display='';
+      var pb=$('dpostBtn');if(pb)pb.textContent='張貼到牆上';
+      try{navVisible(true);}catch(err){}
+      setTimeout(function(){
+        try{applyBoardView();}catch(err){}
+        try{setTool(drawTool||'pen');}catch(err){}
+        try{drawMini();}catch(err){}
+        try{refreshObjOwn();}catch(err){}
+      },30);
+      return;}
+    _boardEverOpened=true;
+    return base.apply(this,arguments);};})();
+
+/* 收到老師推來的板面之後，之後開啟畫布也要保留 */
+(function(){
+  if(typeof applyWbLoad!=='function')return;
+  var base=applyWbLoad;
+  window.applyWbLoad=function(o){
+    _boardEverOpened=true;
+    return base.apply(this,arguments);};})();
+
+/* openDrawKeep 本來就是「不重建」，走過它一樣算開過 */
+(function(){
+  if(typeof openDrawKeep!=='function')return;
+  var base=openDrawKeep;
+  window.openDrawKeep=function(){
+    _boardEverOpened=true;
+    return base.apply(this,arguments);};})();
 </script>
 </body>
 </html>
