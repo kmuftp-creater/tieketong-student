@@ -28,6 +28,9 @@ input,textarea{font-family:inherit;}
 #lobby{margin:auto;width:94vw;max-width:440px;background:var(--paper-hi);
   /* 參考站的時件是硬邊加硬偏移影，不用模糊 */
   border:1px solid var(--ink);border-radius:14px;box-shadow:8px 8px 0 rgba(135,147,167,.28);padding:26px 24px 0;text-align:center;}
+/* 大廳比視窗高時（教師版展開進階設定、筆電小螢幕）：body 原本 overflow:hidden，卡片下半截會被切掉又捲不到。只在還沒進教室時讓頁面可捲動，教室畫面維持不捲。margin:auto 在內容溢出時會歸零，所以另給上下留白，下方至少 8px 才露得出卡片的硬偏移影。 */
+body:not(:has(#room.show)){overflow-y:auto;padding:16px 0 24px;}
+#lobby{flex-shrink:0;}
 /* 品牌字標：比照魔術試衣間的 brand-lockup（方形墨底字標 ＋ 中文名 ＋ 英文小字） */
 .brand-lockup{display:flex;align-items:center;justify-content:center;gap:11px;margin-bottom:4px;}
 .brand-mark{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;
@@ -1259,17 +1262,20 @@ body.theme-dark .dobj.notmine::after{border-color:rgba(255,255,255,.2);}
   <button class="btn btn-ghost" onclick="openHistory()" title="最近的教室：重新開啟最近加入過的課堂"><svg class="ic" fill="none"><use href="#ic-history"/></svg> 最近教室</button>
 
   <details class="netset" id="netSet">
-    <summary><svg class="ic" fill="none"><use href="#ic-settings"/></svg> 連線設定（進階）</summary>
+    <summary><svg class="ic" fill="none"><use href="#ic-settings"/></svg> 連線設定</summary>
+    <label class="ns-chk"><input type="checkbox" id="netForceRelay" onchange="saveRelayOnly()"> 強制走中繼（最穩定，速度略慢）</label>
+    <div class="ns-hint" id="nsSimpleHint">有人一直連不上時再勾。勾了之後連線改走霍家私塾的中繼伺服器，速度慢一點，但幾乎都連得上。只影響這台裝置，下次建立或加入房間時生效。</div>
+    <div id="netAdv" style="display:none">
     <div class="ns-grp">TURN 中繼伺服器（最能解決「有人連不上」）</div>
     <input class="fld ns-fld" id="netTurnUrl" placeholder="turn:your.turn.server:443?transport=tcp" autocomplete="off">
     <div class="join-row"><input class="fld ns-fld" id="netTurnUser" placeholder="TURN 帳號" autocomplete="off"><input class="fld ns-fld" id="netTurnCred" placeholder="TURN 密碼" autocomplete="off"></div>
-    <label class="ns-chk"><input type="checkbox" id="netForceRelay"> 強制走中繼（最穩定，速度略慢）</label>
     <div class="ns-grp">自訂 PeerServer（選填，取代公用信令）</div>
     <div class="join-row"><input class="fld ns-fld" id="netPsHost" placeholder="PeerServer host（網域）" autocomplete="off"><input class="fld ns-fld" id="netPsPort" type="number" placeholder="port（埠）" autocomplete="off"></div>
     <div class="join-row"><input class="fld ns-fld" id="netPsPath" placeholder="path（如 /）" autocomplete="off"><input class="fld ns-fld" id="netPsKey" placeholder="key（選填）" autocomplete="off"></div>
     <label class="ns-chk"><input type="checkbox" id="netPsSecure" checked> 使用 HTTPS/WSS（secure）</label>
     <div class="ns-row"><button class="btn btn-ghost ns-btn" onclick="saveNet()"><svg class="ic" fill="none"><use href="#ic-save"/></svg> 儲存設定</button><button class="btn btn-ghost ns-btn" onclick="resetNet()"><svg class="ic" fill="none"><use href="#ic-restore"/></svg> 還原預設</button></div>
     <div class="ns-hint">連不上多半是網路擋住 P2P 直連。建議填入自己的 TURN（或先勾「強制走中繼」）。設定只存在本機瀏覽器，僅影響你這台，下次連線生效。</div>
+    </div>
   </details>
 
   <div class="status" id="status"></div>
@@ -2304,7 +2310,11 @@ var BUILT_IN={
 };
 function netCfg(){try{return JSON.parse(localStorage.getItem('shr_net')||'{}')||{};}catch(e){return {};}}
 /* 有效設定＝內建預設(BUILT_IN) 疊上 本機個人覆寫(localStorage)，個人非空值優先 */
-function effCfg(){var e={};for(var k in BUILT_IN)e[k]=BUILT_IN[k];var c=netCfg();for(var k2 in c){var v=c[k2];if(v!==''&&v!=null&&typeof v!=='undefined')e[k2]=v;}return e;}
+/* v2.4.1：連線設定對一般使用者只開放「強制走中繼」。
+   TURN／PeerServer 欄位只在管理模式顯示：網址帶 ?net=1 進入（會記在本機），?net=0 退出。
+   一般模式下忽略本機存過的其他覆寫——老師或學員若改過 PeerServer，兩邊會連到不同信令伺服器而找不到房間。 */
+var NET_ADV=(function(){try{var h=location.search+location.hash;if(/[?&#]net=1\b/.test(h))localStorage.setItem('shr_net_adv','1');else if(/[?&#]net=0\b/.test(h))localStorage.removeItem('shr_net_adv');return localStorage.getItem('shr_net_adv')==='1';}catch(e){return false;}})();
+function effCfg(){var e={};for(var k in BUILT_IN)e[k]=BUILT_IN[k];var c=netCfg();if(!NET_ADV)c={forceRelay:!!c.forceRelay};for(var k2 in c){var v=c[k2];if(v!==''&&v!=null&&typeof v!=='undefined')e[k2]=v;}return e;}
 function builtInActive(){return !!(BUILT_IN.psHost||BUILT_IN.turnUrl);}
 function buildPOPTS(forceRelay){var cfg=effCfg();var ice=DEFAULT_ICE.slice();
   if(cfg.turnUrl){var t={urls:cfg.turnUrl};if(cfg.turnUser)t.username=cfg.turnUser;if(cfg.turnCred)t.credential=cfg.turnCred;ice.unshift(t);}
@@ -2407,7 +2417,8 @@ function _nc(id){var e=$(id);return e?!!e.checked:false;}
 function _sv(id,v){var e=$(id);if(e)e.value=(v==null?'':v);}
 function _sc(id,v){var e=$(id);if(e)e.checked=!!v;}
 function fillNet(){var c=effCfg();_sv('netTurnUrl',c.turnUrl);_sv('netTurnUser',c.turnUser);_sv('netTurnCred',c.turnCred);_sc('netForceRelay',c.forceRelay);_sv('netPsHost',c.psHost);_sv('netPsPort',c.psPort);_sv('netPsPath',c.psPath);_sv('netPsKey',c.psKey);_sc('netPsSecure',(typeof c.psSecure==='undefined')?true:c.psSecure);
-  var ns=document.querySelector('#netSet summary');if(ns)ns.innerHTML='<svg class="ic" fill="none"><use href="#ic-settings"/></svg> 連線設定（進階）'+(builtInActive()?' <span class="ns-ok">已套用自架伺服器</span>':'');}
+  var ns=document.querySelector('#netSet summary');if(ns)ns.innerHTML='<svg class="ic" fill="none"><use href="#ic-settings"/></svg> '+(NET_ADV?'連線設定（管理模式）':'連線設定')+(NET_ADV&&builtInActive()?' <span class="ns-ok">已套用自架伺服器</span>':'');var na=$('netAdv'),sh=$('nsSimpleHint');if(na)na.style.display=NET_ADV?'':'none';if(sh)sh.style.display=NET_ADV?'none':'';}
+function saveRelayOnly(){if(NET_ADV)return;var c=netCfg();c.forceRelay=_nc('netForceRelay');try{localStorage.setItem('shr_net',JSON.stringify(c));}catch(e){}POPTS=buildPOPTS();toast(c.forceRelay?'已開啟強制走中繼，下次建立或加入房間時生效':'已關閉強制走中繼');}
 function saveNet(){var c={turnUrl:_nv('netTurnUrl'),turnUser:_nv('netTurnUser'),turnCred:_nv('netTurnCred'),forceRelay:_nc('netForceRelay'),psHost:_nv('netPsHost'),psPort:_nv('netPsPort'),psPath:_nv('netPsPath'),psKey:_nv('netPsKey'),psSecure:_nc('netPsSecure')};localStorage.setItem('shr_net',JSON.stringify(c));POPTS=buildPOPTS();toast('已儲存連線設定，下次連線生效');}
 function resetNet(){localStorage.removeItem('shr_net');POPTS=buildPOPTS();fillNet();toast('已還原預設連線設定');}
 
@@ -11268,8 +11279,8 @@ function ocrEngineHint(){
    否則 User 回報問題時附的版本號就對不上實際跑的那份。
    規則：修缺陷進位數（2.1.0→2.1.1），新功能進次版號（2.1→2.2）。
    ========================================================= */
-var APP_VER='2.4';
-var APP_BUILD='2026-08-22';
+var APP_VER='2.4.1';
+var APP_BUILD='2026-12-13';
 /* _block 是 IIFE 內的區域函式，兩版都取不到，改看建置時就固定的標題。
    這段在進教室之前執行，標題還沒被教室名稱賓換。 */
 var APP_EDITION=/學生版/.test(document.title||'')?'學生版':'教師版';
