@@ -344,6 +344,14 @@ body.theme-dark .card.mine:not(.lightcard) .who b{color:#bcd2ff;}
 .poll-ansinput .btn{flex:0 0 auto;width:auto;padding:11px 16px;}
 .rb-exp.rb-hot{background:#b75b38;color:#fff;border-color:#b75b38;}
 .conn-pill{font-size:12px;font-weight:700;border-radius:11px;padding:4px 10px;cursor:pointer;white-space:nowrap;border:1px solid var(--line);}
+/* v2.5：教室頂列顯示自己的暱稱（學員端），原本只有自己的卡片上看得到 */
+.me-pill{flex:0 0 auto;font-size:12px;font-weight:700;border-radius:11px;padding:4px 10px;white-space:nowrap;max-width:9em;overflow:hidden;text-overflow:ellipsis;
+  border:1px solid rgba(70,120,210,.45);background:rgba(70,120,210,.10);color:#2f5ea8;}
+body.theme-dark .me-pill{color:#bcd2ff;border-color:rgba(188,210,255,.4);background:rgba(120,160,235,.14);}
+/* v2.5：拖曳檔案進教室時的整頁提示 */
+body.drop-on::after{content:attr(data-drop-msg);position:fixed;inset:12px;z-index:9999;pointer-events:none;
+  display:flex;align-items:center;justify-content:center;border:3px dashed var(--gold);border-radius:16px;
+  background:rgba(183,91,56,.10);color:var(--gold-tx);font-size:22px;font-weight:800;}
 .conn-pill.on{color:#3f8a4c;background:rgba(127,217,154,.12);border-color:rgba(127,217,154,.4);}
 .conn-pill.reco{color:#b75b38;background:rgba(183,91,56,.12);border-color:var(--gold2);}
 .conn-pill.off{color:#c5503a;background:rgba(255,140,140,.12);border-color:rgba(255,140,140,.45);animation:notepulse 1.4s ease infinite;}
@@ -1301,6 +1309,7 @@ body.theme-dark .dobj.notmine::after{border-color:rgba(255,255,255,.2);}
     <span class="ro-tag" id="coHostTag" style="display:none;background:rgba(120,160,235,.22);color:#2f5fa0;border-color:rgba(120,160,235,.5)">副房主</span>
     <span class="ck-tag" id="ckTag" onclick="ckTagClick()" style="display:none">⭕ 未簽到</span>
     <span class="conn-pill" id="connPill" style="display:none" onclick="connPillClick()"></span>
+    <span class="me-pill" id="mePill" style="display:none" title="你在這間教室的暱稱"></span>
     <div class="rb-code" id="roomCode" onclick="copyCode()">— <small>點擊複製</small></div>
     <div class="room-clock" id="roomClock" title="教室已進行時間"><svg class="ic" fill="none"><use href="#ic-timer"/></svg> 00:00</div>
     <div class="rb-spacer"></div>
@@ -1406,7 +1415,7 @@ body.theme-dark .dobj.notmine::after{border-color:rgba(255,255,255,.2);}
           <button class="pm-tool" onclick="openRecorder()"><span class="i"><svg class="ic" fill="none"><use href="#ic-mic"/></svg></span><span>錄音</span></button>
           <button class="pm-tool" id="dictBtn" onclick="toggleDictate()"><span class="i"><svg class="ic" fill="none"><use href="#ic-micvocal"/></svg></span><span class="dl">語音輸入</span></button>
         </div>
-        <div class="pm-hint">可上傳圖片或文件，也能直接把圖片貼到下方內容</div>
+        <div class="pm-hint">可上傳圖片或文件，也能把檔案拖進來，或把圖片貼到下方內容</div>
       </div>
       <div class="attach-prev" id="attachPrev">
         <img id="attachImg" alt="">
@@ -2696,6 +2705,35 @@ function pasteImageFrom(e){var it=(e.clipboardData||window.clipboardData||{}).it
   if($('postModal')&&$('postModal').classList.contains('show')){e.preventDefault();loadImageAttach(file);return true;}
   return false;}
 document.addEventListener('paste',function(e){pasteImageFrom(e);});
+/* v2.5：拖曳檔案上傳。
+   教室內把檔案拖到頁面任何位置：自動打開張貼視窗並當成附件（與「圖片」「檔案」按鈕同一套大小限制）；
+   畫布開著時，圖片直接放進畫布。唯讀學員與大廳不接受。
+   不論能不能放，都攔下瀏覽器預設行為，否則瀏覽器會直接打開檔案、把人帶離教室。 */
+function setMePill(){var e=$('mePill');if(!e)return;var show=!!myName&&!isHost;e.textContent=show?('我：'+myName):'';e.title='你在這間教室的暱稱：'+(myName||'');e.style.display=show?'':'none';}
+(function(){
+  var depth=0;
+  function hasFiles(e){var t=e.dataTransfer&&e.dataTransfer.types;if(!t)return false;for(var i=0;i<t.length;i++){if(t[i]==='Files')return true;}return false;}
+  function dropTarget(){
+    var dm=$('drawModal');if(dm&&dm.classList.contains('show'))return 'draw';
+    var rm=$('room');if(!rm||!rm.classList.contains('show'))return '';
+    if(typeof myViewOnly!=='undefined'&&myViewOnly&&!isHost)return '';
+    return 'post';}
+  function off(){depth=0;document.body.classList.remove('drop-on');}
+  document.addEventListener('dragenter',function(e){if(!hasFiles(e))return;e.preventDefault();var tg=dropTarget();if(!tg)return;depth++;
+    document.body.setAttribute('data-drop-msg',tg==='draw'?'放開即可把圖片放進畫布':'放開即可附加到貼文');document.body.classList.add('drop-on');});
+  document.addEventListener('dragover',function(e){if(!hasFiles(e))return;e.preventDefault();e.dataTransfer.dropEffect=dropTarget()?'copy':'none';});
+  document.addEventListener('dragleave',function(e){if(!hasFiles(e))return;depth--;if(depth<=0)off();});
+  document.addEventListener('drop',function(e){if(!hasFiles(e))return;e.preventDefault();off();var tg=dropTarget();if(!tg)return;
+    var fs=e.dataTransfer.files;var f=fs&&fs[0];if(!f)return;
+    if(fs.length>1)toast('一次只能附加一個檔案，已取第一個：'+f.name);
+    if(tg==='draw'){if(f.type.indexOf('image/')===0)insertDrawImage(f);else toast('畫布只能放入圖片');return;}
+    ensurePostOpen();
+    if(f.type.indexOf('image/')===0){loadImageAttach(f);return;}
+    if(f.type.indexOf('video/')===0){loadMediaAttach(f,'video');return;}
+    if(f.type.indexOf('audio/')===0){loadMediaAttach(f,'audio');return;}
+    loadFileAttach(f);});
+  window.addEventListener('blur',off);
+})();
 
 /* ===================== rendering ===================== */
 var kanbanOn=false,columns=[];
@@ -3386,7 +3424,7 @@ function fmtDur(ms){var s=Math.max(0,Math.floor(ms/1000));var h=Math.floor(s/360
 function updateRoomClock(){var el=$('roomClock');if(!el)return;if(!roomStartTs){el.innerHTML='<svg class="ic" fill="none"><use href="#ic-timer"/></svg> 00:00';return;}el.innerHTML='<svg class="ic" fill="none"><use href="#ic-timer"/></svg> 已進行 '+esc(fmtDur(Date.now()-roomStartTs));}
 function startRoomClock(){if(!roomStartTs)roomStartTs=Date.now();if(_clockTimer)clearInterval(_clockTimer);updateRoomClock();_clockTimer=setInterval(updateRoomClock,1000);}
 function stopRoomClock(){if(_clockTimer){clearInterval(_clockTimer);_clockTimer=null;}}
-function enterRoom(){showStatus('');$('lobby').style.display='none';$('room').classList.add('show');
+function enterRoom(){showStatus('');$('lobby').style.display='none';$('room').classList.add('show');setMePill();
   $('roomCode').innerHTML=esc(roomCodeStr)+' <small>點擊複製</small>';renderFeed();updateMemUI();setHostUI();
   if(isHost)updateConnPill('hide');else updateConnPill((hostConn&&hostConn.open)?'on':'reco');startRoomClock();}
 function setHostUI(){setDrawUI();['timerBtn','exportBtn','kanbanBtn','teachBtn','shareBtn','buzzBtn','exitBtn','recBtn','matBtn','rollBtn','collabBtn','projBtn'].forEach(function(id){var t=$(id);if(t)t.style.display=isHost?'inline-block':'none';});var ma=$('menuAct');if(ma)ma.style.display=isHost?'inline-flex':'none';updateHandBtn();updateQABadge();}
@@ -3479,7 +3517,7 @@ function restoreFrom(s,quiet){
   myId=s.myId||myId;myName=s.myName||myName;roomName=s.roomName;selBg=s.bg;isHost=s.isHost;members=s.members||{};feed=s.feed||[];roomCodeStr=s.code;roomStartTs=s.roomStartTs||Date.now();if(typeof s.allowOpen!=='undefined')allowOpen=s.allowOpen;
   roomPass=s.roomPass||'';maxMembers=s.maxMembers||0;maxPosts=s.maxPosts||0;pending={};kanbanOn=!!s.kanbanOn;columns=s.columns||[];roomAnnounce=s.announce||'';if(s.anncfg)annCfg=s.anncfg;if(typeof s.allowDM!=='undefined')allowDM=!!s.allowDM;frozen=!!s.frozen;
   hostId=s.hostId||(s.isHost?(s.myId||myId):'');coHostId=s.coHostId||'';coHostPeer=s.coHostPeer||'';origHostId=s.origHostId||'';iAmCoHost=false;exitActive=s.exit||null;
-  applyName(roomName);$('lobby').style.display='none';$('room').classList.add('show');_leaving=false;
+  applyName(roomName);$('lobby').style.display='none';$('room').classList.add('show');setMePill();_leaving=false;
   $('roomCode').innerHTML=esc(roomCodeStr)+' <small>點擊複製</small>';applyTheme(selBg);renderFeed();updateMemUI();setHostUI();showAnnounce(roomAnnounce);applyFreeze(frozen);startRoomClock();
   if(!isHost)updateConnPill('reco');
   showStatus('');toast((quiet?'資料已導入':'資料已復原')+'，重新連線中…');
@@ -11285,7 +11323,7 @@ function ocrEngineHint(){
    否則 User 回報問題時附的版本號就對不上實際跑的那份。
    規則：修缺陷進位數（2.1.0→2.1.1），新功能進次版號（2.1→2.2）。
    ========================================================= */
-var APP_VER='2.4.2';
+var APP_VER='2.5';
 var APP_BUILD='2026-12-14';
 /* _block 是 IIFE 內的區域函式，兩版都取不到，改看建置時就固定的標題。
    這段在進教室之前執行，標題還沒被教室名稱賓換。 */
