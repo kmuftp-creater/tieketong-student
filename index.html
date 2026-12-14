@@ -365,6 +365,10 @@ body.drop-on::after{content:attr(data-drop-msg);position:fixed;inset:12px;z-inde
 .qa-up{flex:0 0 auto;background:rgba(35,35,35,.06);border:1px solid var(--line);color:var(--mut);border-radius:11px;padding:7px 11px;font-size:13px;font-weight:800;}
 .qa-up.on{background:rgba(183,91,56,.16);border-color:var(--gold2);color:var(--gold-tx);}
 .qa-text{flex:1;font-size:14.5px;color:var(--tx);line-height:1.45;word-break:break-word;}
+/* v2.6：提問可選具名，具名時在題目前加暱稱標籤 */
+.qa-name{display:inline-block;margin-right:8px;font-size:12px;font-weight:800;line-height:1.5;vertical-align:1px;color:#2f5ea8;background:rgba(70,120,210,.10);border:1px solid rgba(70,120,210,.35);border-radius:9px;padding:0 8px;}
+body.theme-dark .qa-name{color:#bcd2ff;background:rgba(120,160,235,.14);border-color:rgba(188,210,255,.4);}
+.qa-anon{margin:2px 2px 4px;}
 .cloud-wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 14px;min-height:130px;max-height:46vh;overflow:auto;padding:16px 8px;margin-bottom:6px;}
 .cloud-word{font-weight:800;line-height:1.05;transition:font-size .35s ease;}
 .del.anbtn:active{background:rgba(183,91,56,.28);}
@@ -1317,7 +1321,7 @@ body.theme-dark .dobj.notmine::after{border-color:rgba(255,255,255,.2);}
     <button class="rb-exp" id="drawBtn" onclick="openDraw()" title="塗鴉畫布（房主）" style="display:none"><svg class="ic" fill="none"><use href="#ic-pencil"/></svg> 畫布</button>
     <button class="rb-exp" id="timerBtn" onclick="openTimer('☕ 休息')" title="倒數計時器（提醒休息剩餘時間）" style="display:none"><svg class="ic" fill="none"><use href="#ic-timer"/></svg> 計時</button>
     <button class="rb-exp" id="handBtn" onclick="handBtnClick()" title="舉手"><svg class="ic" fill="none"><use href="#ic-hand"/></svg> 舉手</button>
-    <button class="rb-exp" id="qaBtn" onclick="openQA()" title="匿名提問"><svg class="ic" fill="none"><use href="#ic-help"/></svg> 提問</button>
+    <button class="rb-exp" id="qaBtn" onclick="openQA()" title="提問（可選匿名）"><svg class="ic" fill="none"><use href="#ic-help"/></svg> 提問</button>
     <button class="rb-exp" id="pulseBtn" onclick="openPulse()" title="理解度紅綠燈（懂了／太快／聽不懂）"><svg class="ic" fill="none"><use href="#ic-gauge"/></svg> 理解度</button>
     <button class="rb-exp" id="satBtn" onclick="openSat()" title="滿意度調查"><svg class="ic" fill="none"><use href="#ic-star"/></svg> 滿意度</button>
     <button class="rb-exp" id="aiBtn" onclick="openAITutor()" title="AI 學習助教：問問題、練習、檢查想法"><svg class="ic" fill="none"><use href="#ic-graduation"/></svg> AI助教</button>
@@ -1989,10 +1993,11 @@ body.theme-dark .dobj.notmine::after{border-color:rgba(255,255,255,.2);}
 <!-- anonymous Q&A (everyone) -->
 <div class="cmodal" id="qaModal" onclick="if(event.target===this)this.classList.remove('show')">
   <div class="cm-card cm-xwide">
-    <div class="cm-h"><svg class="ic" fill="none"><use href="#ic-help"/></svg> 匿名提問<button class="cm-x" onclick="$('qaModal').classList.remove('show')">✕</button></div>
+    <div class="cm-h"><svg class="ic" fill="none"><use href="#ic-help"/></svg> 提問<button class="cm-x" onclick="$('qaModal').classList.remove('show')">✕</button></div>
     <div class="qz-tools" style="margin-bottom:10px"><button class="qbtn" onclick="openQAGroup()"><svg class="ic" fill="none"><use href="#ic-link"/></svg> 相似提問自動分群／合併</button></div>
-    <div class="poll-ansinput" id="qaInWrap"><input id="qaIn" maxlength="200" placeholder="匿名問老師一個問題…"><button type="button" class="emoji-btn" onclick="toggleEmoji('qaIn',this)">😊</button><button class="btn btn-gold" onclick="submitQuestion()">送出</button></div>
-    <div class="ms-hint" style="margin:2px 0 12px">不會顯示姓名；大家可按讚，讚多的排前面。</div>
+    <div class="poll-ansinput" id="qaInWrap"><input id="qaIn" maxlength="200" placeholder="問老師一個問題…"><button type="button" class="emoji-btn" onclick="toggleEmoji('qaIn',this)">😊</button><button class="btn btn-gold" onclick="submitQuestion()">送出</button></div>
+    <label class="ns-chk qa-anon" id="qaAnonRow"><input type="checkbox" id="qaAnon" checked> 匿名提問（取消勾選會顯示你的暱稱）</label>
+    <div class="ms-hint" style="margin:2px 0 12px">勾選匿名時不顯示姓名；大家可按讚，讚多的排前面。</div>
     <div id="qaList" class="roster-list"></div>
   </div>
 </div>
@@ -2482,7 +2487,7 @@ function hostHandle(o,c){
   if(o.t==='pollanswer'){var pau=o.uid||c._uid;if(activePoll&&activePoll.open&&o.id===activePoll.id&&(o.text||'').trim()&&pau){setAnswer(activePoll,pau,o.name||(members[pau]&&members[pau].name)||'學員',o.text.trim());if($('pollModal').classList.contains('show'))showPoll(activePoll);hostBroadcast({t:'pollanswers',id:activePoll.id,answers:activePoll.answers});}return;}
   if(o.t==='handup'){var huid=o.uid||c._uid;if(!huid)return;var hnm=o.name||(members[huid]&&members[huid].name)||'學員';handsRaised[huid]={name:hnm,ts:Date.now()};updateHandBtn();if($('handsModal').classList.contains('show'))openHands();hostNotify('✋ '+hnm+' 舉手了（點此查看）',openHands);return;}
   if(o.t==='handdown'){var duid=o.uid||c._uid;if(duid)delete handsRaised[duid];updateHandBtn();if($('handsModal').classList.contains('show'))openHands();return;}
-  if(o.t==='question'){if((o.text||'').trim()){questions.push({id:uid(),text:o.text.trim(),votes:[],answered:false,ts:nowHM()});qSyncAndRender();hostNotify('❓ 收到一則匿名提問（點此查看）',openQA);}return;}
+  if(o.t==='question'){if((o.text||'').trim()){var qnm=(o.anon===false)?((members[c._uid]&&members[c._uid].name)||''):'';questions.push({id:uid(),text:o.text.trim(),votes:[],answered:false,ts:nowHM(),name:qnm});qSyncAndRender();hostNotify(qnm?('❓ '+qnm+' 提問了（點此查看）'):'❓ 收到一則匿名提問（點此查看）',openQA);}return;}
   if(o.t==='qvote'){var qvu=o.uid||c._uid;var qq=findQ(o.qid);if(qq&&qvu){var k=qq.votes.indexOf(qvu);if(k>=0)qq.votes.splice(k,1);else qq.votes.push(qvu);qSyncAndRender();}return;}
   if(o.t==='cloudword'){if(activeCloud&&activeCloud.open&&o.id===activeCloud.id&&(o.word||'').trim()){addCloudWord(activeCloud,o.word.trim());if($('cloudModal').classList.contains('show'))showCloud(activeCloud);hostBroadcast({t:'cloudupdate',id:activeCloud.id,words:activeCloud.words});}return;}
 }
@@ -2985,8 +2990,9 @@ function clearHands(){if(!isHost)return;handsRaised={};updateHandBtn();openHands
 function qVotes(q){return (q.votes&&q.votes.length)||0;}
 function openQA(){renderQA();$('qaModal').classList.add('show');}
 function submitQuestion(){var t=($('qaIn').value||'').trim();if(!t)return;
-  if(isHost){$('qaIn').value='';questions.push({id:uid(),text:t,votes:[],answered:false,ts:nowHM()});qSyncAndRender();}
-  else if(hostConn&&hostConn.open){$('qaIn').value='';tSend(hostConn,{t:'question',text:t});toast('已匿名送出');}
+  var anon=!$('qaAnon')||$('qaAnon').checked;
+  if(isHost){$('qaIn').value='';questions.push({id:uid(),text:t,votes:[],answered:false,ts:nowHM(),name:anon?'':(myName||'')});qSyncAndRender();}
+  else if(hostConn&&hostConn.open){$('qaIn').value='';tSend(hostConn,{t:'question',text:t,anon:anon});toast(anon?'已匿名送出':'已送出（顯示你的暱稱）');}
   else toast('尚未連線到老師，請稍候再試');}
 function upvoteQuestion(qid){if(isHost){var q=findQ(qid);if(q){var k=q.votes.indexOf(myId);if(k>=0)q.votes.splice(k,1);else q.votes.push(myId);qSyncAndRender();}}
   else if(hostConn&&hostConn.open)tSend(hostConn,{t:'qvote',qid:qid,uid:myId});}
@@ -3000,7 +3006,7 @@ function renderQA(){var l=$('qaList');if(!l)return;l.innerHTML='';var arr=sorted
   arr.forEach(function(q){var d=document.createElement('div');d.className='qa-row'+(q.answered?' answered':'');
     var voted=q.votes&&q.votes.indexOf(myId)>=0;
     var up=document.createElement('button');up.className='qa-up'+(voted?' on':'');up.innerHTML='<svg class="ic" fill="none"><use href="#ic-thumbsup"/></svg> '+qVotes(q);up.onclick=function(){upvoteQuestion(q.id);};
-    var tx=document.createElement('div');tx.className='qa-text';tx.textContent=filterProfanity(q.text);
+    var tx=document.createElement('div');tx.className='qa-text';if(q.name){var qn=document.createElement('span');qn.className='qa-name';qn.textContent=q.name;tx.appendChild(qn);}tx.appendChild(document.createTextNode(filterProfanity(q.text)));
     d.appendChild(up);d.appendChild(tx);
     if(isHost){var a=document.createElement('button');a.className='qbtn';a.textContent=q.answered?'未答':'已答';a.onclick=function(){toggleAnswered(q.id);};
       var del=document.createElement('button');del.className='qbtn no';del.textContent='刪除';del.onclick=function(){deleteQuestion(q.id);};var spq=document.createElement('button');spq.className='qbtn';spq.textContent='🔦';spq.title='聚光燈放大給全班';spq.onclick=function(){spotlightQA(q);};d.appendChild(a);d.appendChild(del);d.appendChild(spq);}
@@ -3376,7 +3382,7 @@ function spotlightContentHTML(o){var h='';if(o.name)h+='<div class="sl-who">'+es
   if(o.type==='image'&&o.dataUrl)h+='<img class="sl-img" src="'+o.dataUrl+'">';
   return h||'<div class="sl-text">（此貼文無文字內容）</div>';}
 function spotlightPost(p){var o={name:p.name,ts:p.ts,subject:p.subject,text:p.text,type:p.type,dataUrl:(p.type==='image'?p.dataUrl:''),quote:p.quote};showSpotlight(o);if(isHost)hostBroadcast({t:'spotlight',post:o});}
-function spotlightQA(q){var o={name:'匿名提問',subject:'❓ 提問',text:q.text};showSpotlight(o);if(isHost)hostBroadcast({t:'spotlight',post:o});}
+function spotlightQA(q){var o={name:q.name||'匿名提問',subject:'❓ 提問',text:q.text};showSpotlight(o);if(isHost)hostBroadcast({t:'spotlight',post:o});}
 function showSpotlight(o){$('slBody').innerHTML=spotlightContentHTML(o);$('slClose').style.display=isHost?'inline-block':'none';$('spotlight').style.display='flex';}
 function hideSpotlight(){$('spotlight').style.display='none';}
 function spotlightOff(){hideSpotlight();if(isHost)hostBroadcast({t:'spotlightoff'});}
@@ -4123,12 +4129,12 @@ function canIComment(){return isHost||!(members[myId]&&members[myId].noComment);
 function canIAsk(){return isHost||!(members[myId]&&members[myId].noAsk);}
 function togglePerm(id,key){if(!isHost||!members[id])return;members[id][key]=!members[id][key];
   hostBroadcast({t:'members',members:members});updateMemUI();openMembers();saveSession();
-  var lab={noComment:'發言／留言',noAsk:'匿名提問'}[key];
+  var lab={noComment:'發言／留言',noAsk:'提問'}[key];
   notice(members[id].name+(members[id][key]?('：已禁止'+lab):('：已開放'+lab)));}
 function setAllPerm(key,block){if(!isHost)return;var n=0;
   for(var id in members){if(id===myId)continue;members[id][key]=block;n++;}
   hostBroadcast({t:'members',members:members});updateMemUI();openMembers();saveSession();
-  var lab={noComment:'發言／留言',noAsk:'匿名提問'}[key];
+  var lab={noComment:'發言／留言',noAsk:'提問'}[key];
   notice((block?('已禁止全部學員'+lab):('已開放全部學員'+lab))+'（'+n+' 人）');}
 function toggleAllowDM(){if(!isHost)return;allowDM=!allowDM;hostBroadcast({t:'dmcfg',on:allowDM});
   openMembers();saveSession();notice(allowDM?'已開放學員互相私訊':'已關閉學員互相私訊');}
@@ -4230,7 +4236,7 @@ function commentBlock(p){var wrap=document.createElement('div');wrap.className='
     wrap.appendChild(panel);}
   return wrap;}
 
-function openQA(){var qw=$('qaInWrap');if(qw)qw.style.display=canIAsk()?'':'none';
+function openQA(){var qw=$('qaInWrap');if(qw)qw.style.display=canIAsk()?'':'none';var qar=$('qaAnonRow');if(qar)qar.style.display=canIAsk()?'':'none';
   renderQA();$('qaModal').classList.add('show');}
 
 /* ---------- 跑馬燈 ---------- */
@@ -4623,8 +4629,8 @@ function csvReacts(){var rows=[['貼文序號','貼文主題','貼文作者','�
     for(var em in p.reactions){(p.reactions[em]||[]).forEach(function(u){
       rows.push([_q(i+1),_q(p.subject||''),_q(p.name),_q(em),_q((members[u]&&members[u].name)||u)]);});}});
   return _csv(rows);}
-function csvQuestions(){var rows=[['提問內容','讚數','狀態']];
-  questions.forEach(function(qq){rows.push([_q(qq.text),_q((qq.votes&&qq.votes.length)||0),_q(qq.answered?'已回答':'未回答')]);});
+function csvQuestions(){var rows=[['提問者','提問內容','讚數','狀態']];
+  questions.forEach(function(qq){rows.push([_q(qq.name||'匿名'),_q(qq.text),_q((qq.votes&&qq.votes.length)||0),_q(qq.answered?'已回答':'未回答')]);});
   return _csv(rows);}
 function csvPolls(){var rows=[['時間','題目','類型','選項／作答者','票數／文字答案']];
   logs.polls.forEach(function(p){
@@ -4682,7 +4688,7 @@ function allRecordFiles(){
     {n:'04_貼文紀錄.csv',d:csvPosts()},
     {n:'05_留言紀錄.csv',d:csvComments()},
     {n:'06_互動反應紀錄.csv',d:csvReacts()},
-    {n:'07_匿名提問.csv',d:csvQuestions()},
+    {n:'07_提問.csv',d:csvQuestions()},
     {n:'08_投票問答紀錄.csv',d:csvPolls()},
     {n:'09_文字雲紀錄.csv',d:csvClouds()},
     {n:'10_搶答紀錄.csv',d:csvBuzz()},
@@ -5534,8 +5540,8 @@ function classDigest(){
     var t=(p.subject?('['+p.subject+'] '):'')+(p.text||'').slice(0,180);
     if(!t.trim())t='（'+(p.type||'附件')+'）';
     L.push((i+1)+'. '+p.name+'：'+t+(p.comments&&p.comments.length?('　留言：'+p.comments.slice(0,4).map(function(c){return c.name+'「'+String(c.text).slice(0,60)+'」';}).join('；')):''));});
-  if(questions.length){L.push('');L.push('【匿名提問】共 '+questions.length+' 則');
-    sortedQuestions().slice(0,40).forEach(function(q,i){L.push((i+1)+'. '+q.text+'（'+qVotes(q)+' 讚，'+(q.answered?'已答':'未答')+'）');});}
+  if(questions.length){L.push('');L.push('【提問】共 '+questions.length+' 則');
+    sortedQuestions().slice(0,40).forEach(function(q,i){L.push((i+1)+'. '+(q.name?('['+q.name+'] '):'')+q.text+'（'+qVotes(q)+' 讚，'+(q.answered?'已答':'未答')+'）');});}
   if(logs.polls.length){L.push('');L.push('【投票／問答】');
     logs.polls.forEach(function(p){
       if(p.type==='text')L.push('・'+p.q+' → '+p.answers.slice(0,15).map(function(a){return a.name+':'+String(a.text).slice(0,50);}).join('；'));
@@ -9119,7 +9125,7 @@ function timelineRows(){
     var kind=p.type==='image'?'圖片':p.type==='video'?'影片':p.type==='audio'?'語音':p.type==='file'?'檔案':'貼文';
     add('post','ic-message',p.ts,(p.name||'學員')+' 張貼了'+kind,(p.subject?('【'+p.subject+'】'):'')+String(p.text||'').slice(0,60));});}catch(e){}
   try{(questions||[]).forEach(function(q){
-    add('qa','ic-help','',(q.answered?'（已回覆）':'')+'匿名提問',String(q.text||'').slice(0,80)+'　'+((q.votes&&q.votes.length)||0)+' 票');});}catch(e){}
+    add('qa','ic-help','',(q.answered?'（已回覆）':'')+(q.name?(q.name+' 提問'):'匿名提問'),String(q.text||'').slice(0,80)+'　'+((q.votes&&q.votes.length)||0)+' 票');});}catch(e){}
   try{((logs||{}).checkins||[]).forEach(function(x){add('checkin','ic-clipboard',x.ts,(x.name||'學員')+' 已簽到','');});}catch(e){}
   try{((logs||{}).polls||[]).forEach(function(x){
     add('poll','ic-vote',x.ts,'投票：'+String(x.q||'').slice(0,40),'共 '+(x.total||0)+' 票');});}catch(e){}
@@ -11323,7 +11329,7 @@ function ocrEngineHint(){
    否則 User 回報問題時附的版本號就對不上實際跑的那份。
    規則：修缺陷進位數（2.1.0→2.1.1），新功能進次版號（2.1→2.2）。
    ========================================================= */
-var APP_VER='2.5';
+var APP_VER='2.6';
 var APP_BUILD='2026-12-14';
 /* _block 是 IIFE 內的區域函式，兩版都取不到，改看建置時就固定的標題。
    這段在進教室之前執行，標題還沒被教室名稱賓換。 */
